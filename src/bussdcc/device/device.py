@@ -18,6 +18,7 @@ class Device(Generic[ConfigT], DeviceProtocol[ConfigT]):
         self.ctx = None
         self._config = config
         self._online = False
+        self._consecutive_failures = 0
 
     @property
     def online(self) -> bool:
@@ -29,68 +30,118 @@ class Device(Generic[ConfigT], DeviceProtocol[ConfigT]):
             raise RuntimeError("Device not configured")
         return self._config
 
+    @property
+    def attached(self) -> bool:
+        return self.ctx is not None
+
+    @property
+    def consecutive_failures(self) -> int:
+        return self._consecutive_failures
+
+    def attach(self, ctx: ContextProtocol) -> None:
+        if self.ctx is not None:
+            raise RuntimeError("Device already attached")
+
+        self.ctx = ctx
+
+        ctx.emit(message.DeviceAttached(device=self.id, kind=self.kind))
+
+        try:
+            self._connect()
+        except Exception as e:
+            self.report_failure("connect", e)
+            return
+
+        self.report_success()
+        self.set_online()
+
+    def detach(self) -> None:
+        if not self.attached:
+            return
+
+        try:
+            self._disconnect()
+        except Exception as e:
+            self.report_failure("disconnect", e)
+        finally:
+            self.set_offline()
+
+            if self.ctx is not None:
+                self.ctx.emit(message.DeviceDetached(device=self.id, kind=self.kind))
+
+            self.ctx = None
+
+    def _connect(self) -> None:
+        """Acquire and initialize the underlying resource."""
+        pass
+
+    def _disconnect(self) -> None:
+        """Release resources, including partially initialized resources.
+
+        Must tolerate an unsuccessful connection attempt.
+        """
+        pass
+
+    def _reconnect(self) -> bool:
+        """Reacquire the resource without declaring operational success."""
+        if not self.attached:
+            raise RuntimeError("Device not attached")
+
+        self.set_offline()
+
+        try:
+            self._disconnect()
+        except Exception as e:
+            self.report_failure("disconnect", e)
+            return False
+
+        try:
+            self._connect()
+        except Exception as e:
+            self.report_failure("connect", e)
+            return False
+
+        return True
+
+    def report_failure(self, operation: str, error: Exception | str) -> None:
+        self._consecutive_failures += 1
+
+        if isinstance(error, Exception):
+            description = repr(error)
+            tb = (
+                "".join(traceback.format_exception(error))
+                if error.__traceback__ is not None
+                else None
+            )
+        else:
+            description = error
+            tb = None
+
+        if self.ctx is not None:
+            self.ctx.emit(
+                message.DeviceError(
+                    device=self.id,
+                    kind=self.kind,
+                    operation=operation,
+                    error=description,
+                    traceback=tb,
+                )
+            )
+
+    def report_success(self) -> None:
+        self._consecutive_failures = 0
+
     def set_online(self) -> None:
+        if not self.attached:
+            raise RuntimeError("Device not attached")
+
         if not self._online:
             self._online = True
             if self.ctx:
                 self.ctx.emit(message.DeviceOnline(device=self.id, kind=self.kind))
 
-    def set_offline(self, error: Optional[Exception] = None) -> None:
+    def set_offline(self) -> None:
         if self._online:
             self._online = False
             if self.ctx:
-                self.ctx.emit(
-                    message.DeviceOffline(
-                        device=self.id,
-                        kind=self.kind,
-                        error=repr(error) if error else None,
-                    )
-                )
-
-    def attach(self, ctx: ContextProtocol) -> None:
-        self.ctx = ctx
-        try:
-            self.connect()
-        except Exception as e:
-            if self.ctx:
-                self.ctx.emit(
-                    message.DeviceFailed(
-                        device=self.id,
-                        kind=self.kind,
-                        error=repr(e),
-                        traceback=traceback.format_exc(),
-                    )
-                )
-            raise
-
-        if self.ctx:
-            self.ctx.emit(message.DeviceAttached(device=self.id, kind=self.kind))
-
-        self.set_online()
-
-    def detach(self) -> None:
-        try:
-            self.disconnect()
-        except Exception as e:
-            if self.ctx:
-                self.ctx.emit(
-                    message.DeviceFailed(
-                        device=self.id,
-                        kind=self.kind,
-                        error=repr(e),
-                        traceback=traceback.format_exc(),
-                    )
-                )
-        finally:
-            self.set_offline()
-            if self.ctx:
-                self.ctx.emit(message.DeviceDetached(device=self.id, kind=self.kind))
-            self.ctx = None
-
-    def connect(self) -> None:
-        """Open hardware / resources"""
-        pass
-
-    def disconnect(self) -> None:
-        """Close hardware / resources"""
-        pass
+                self.ctx.emit(message.DeviceOffline(device=self.id, kind=self.kind))

@@ -26,11 +26,12 @@ class DeviceDetached(Message):
 
 
 @dataclass(slots=True, frozen=True)
-class DeviceFailed(Message):
+class DeviceError(Message):
     severity = Severity.ERROR
 
     device: str
     kind: str
+    operation: str
     error: str
     traceback: Optional[str] = None
 
@@ -39,4 +40,3 @@ class DeviceFailed(Message):
 class DeviceOffline(Message):
     device: str
     kind: str
-    error: Optional[str] = None
