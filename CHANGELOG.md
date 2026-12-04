@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.0](https://github.com/jbussdieker/bussdcc/compare/v0.42.0...v0.43.0) (2026-12-04)
+
+
+### Features
+
+* **device:** enhance device connection handling and error reporting ([03e4979](https://github.com/jbussdieker/bussdcc/commit/03e4979ea99ed8f9ab9083e0249fa056d2355503))
+
 ## [0.42.0](https://github.com/jbussdieker/bussdcc/compare/v0.41.0...v0.42.0) (2026-04-20)
 
 
